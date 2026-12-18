@@ -1,0 +1,21 @@
+# 构建产物（build.sh 输出与 Swift 模块缓存）
+build/
+.build/
+DerivedData/
+*.o
+*.dSYM/
+
+# macOS 系统文件
+.DS_Store
+._*
+.AppleDouble
+.LSOverride
+
+# Xcode / 编辑器
+xcuserdata/
+*.xcuserstate
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
