@@ -36,6 +36,12 @@ Siltlog 以菜单栏常驻的方式运行：录入、复盘、错词本、统计
 - 批量导入 — 支持 CSV 与 JSON，重复词条自动跳过，导入后给出新增 / 跳过统计。
 - 编辑、删除、归档 — 词条可随时修改；归档后的词条退出复习流程，但仍可在词库中按「已归档」筛选查看。
 
+### 发音
+
+- 词库中每个词条、快速录入的单词输入框旁都有一个小喇叭按钮，点击即播放发音。
+- 支持美式 / 英式两种口音：左键播放当前口音（默认美式），右键菜单可切换并立即播放；「设置 → 发音」可修改默认口音。
+- 优先使用在线词典的真人英 / 美音并缓存在本地，联网失败时自动退回系统语音合成，离线也能听。
+
 ### 词库管理
 
 - 分组 — 按标签或按添加日期分组浏览。
@@ -126,6 +132,7 @@ xattr -dr com.apple.quarantine /Applications/Siltlog.app
 | 连续答对阈值 | 设置里可调 1–10，默认 3；达到后自动移出错词本。 |
 | 填空题提示 | 四种模式：首字母 / 字母数 / 首字母 + 字母数 / 不提示，默认「首字母 + 字母数」。 |
 | 全局快捷键 | `⌘⇧L` 可在设置中关闭；使用 Carbon 热键，无需辅助功能权限。 |
+| 发音 | 点击词库 / 快速录入里的小喇叭播放当前口音，右键菜单切换英式 / 美式；首次播放需联网，之后走本地缓存。 |
 | 数据文件 | `~/Library/Application Support/Siltlog/siltlog.json`，设置里可一键在访达中显示。 |
 | 关闭窗口 | 只是隐藏窗口，App 仍在菜单栏运行（`⌘W` 同样只是隐藏）；真正的退出在菜单栏图标里或 `⌘Q`。 |
 | 复制粘贴 | 输入框支持 `⌘C` / `⌘V` / `⌘X` / `⌘A` / `⌘Z` / `⇧⌘Z`，由内置编辑菜单承载。 |
@@ -156,6 +163,8 @@ xattr -dr com.apple.quarantine /Applications/Siltlog.app
 
 备份时直接复制该文件即可；恢复时把文件放回原路径，重启应用生效。
 
+发音音频缓存位于 `~/Library/Caches/Siltlog/Pronunciation/`，每个单词每个口音一个 MP3，可按需清理。
+
 ## 导入导出
 
 CSV 支持两种形式：带表头（`单词,释义,例句,笔记,标签`）或无表头（按上述顺序）。JSON 支持数组或 `{"words": [...]}`，字段可用中文键或英文键：
@@ -179,6 +188,7 @@ CSV 支持两种形式：带表头（`单词,释义,例句,笔记,标签`）或�
 - **状态即数据。** 掌握状态、错词本、复习间隔都是词条上的字段，不设独立的派生表，导入导出自然一致。
 - **无数据库。** 存储为单个 JSON 文件，简单可读、可备份，符合「本地优先、轻量」的定位。
 - **全局快捷键用 Carbon。** `RegisterEventHotKey` 注册 `⌘⇧L`，不要求辅助功能授权。
+- **发音两级兜底。** `Pronouncer` 优先拉取在线真人发音并按口音缓存到本地，网络不可用时用 `AVSpeechSynthesizer`（en-US / en-GB 系统语音）合成，保证离线也能发音。
 - **常驻菜单栏。** `LSUIElement` 加上 `.accessory` 激活策略，关闭窗口不退出进程；同时手动装配 `NSApp.mainMenu`，让不显示菜单栏时编辑类快捷键（复制、粘贴、撤销等）仍沿响应链生效。
 
 ## 项目结构
@@ -195,13 +205,15 @@ Siltlog/
 │   ├── ReviewEngine.swift      # SM-2 调度与出题
 │   ├── ImportExport.swift      # CSV / JSON 解析与导出
 │   ├── Support/
-│   │   └── DiffHighlight.swift # 拼写差异高亮、填空提示
+│   │   ├── DiffHighlight.swift # 拼写差异高亮、填空提示
+│   │   └── Pronouncer.swift    # 单词发音：在线真人音缓存 + 离线语音合成兜底
 │   └── Views/                  # SwiftUI 视图
 │       ├── RootView.swift      # 主窗口框架与侧边栏
 │       ├── TodayView.swift     # 今日复盘
 │       ├── LibraryView.swift   # 词库
 │       ├── WordEditorView.swift
 │       ├── PracticeView.swift  # 选择 / 填空题会话
+│       ├── PronunciationButton.swift # 小喇叭发音按钮
 │       ├── StatsView.swift     # 统计与趋势图
 │       ├── SettingsView.swift
 │       ├── WrongBookView.swift # 错词本

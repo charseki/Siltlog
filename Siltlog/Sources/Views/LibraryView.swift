@@ -271,6 +271,7 @@ private struct WordRow: View {
                 HStack(spacing: 8) {
                     Text(word.term)
                         .font(.headline)
+                    PronunciationButton(text: word.term)
                     if word.inWrongBook {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)

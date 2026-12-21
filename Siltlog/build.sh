@@ -27,6 +27,7 @@ swiftc \
   -framework SwiftUI \
   -framework AppKit \
   -framework Carbon \
+  -framework AVFoundation \
   "${SWIFT_FILES[@]}" \
   -o "$APP/Contents/MacOS/Siltlog"
 

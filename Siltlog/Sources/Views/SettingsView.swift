@@ -3,6 +3,7 @@ import AppKit
 
 struct SettingsView: View {
     @EnvironmentObject var app: AppState
+    @AppStorage(PronunciationAccent.defaultsKey) private var accentRaw = PronunciationAccent.american.rawValue
 
     private var settingsBinding: Binding<Settings> {
         Binding(
@@ -53,6 +54,14 @@ struct SettingsView: View {
                             .background(Color.gray.opacity(0.15))
                             .clipShape(RoundedRectangle(cornerRadius: 5))
                     }
+                }
+
+                settingsCard("发音") {
+                    Picker("默认发音", selection: $accentRaw) {
+                        Text("美式").tag(PronunciationAccent.american.rawValue)
+                        Text("英式").tag(PronunciationAccent.british.rawValue)
+                    }
+                    .pickerStyle(.segmented)
                 }
 
                 settingsCard("数据") {
