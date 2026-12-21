@@ -32,9 +32,12 @@ struct QuickEntryView: View {
                 .buttonStyle(.borderless)
             }
 
-            TextField("单词（英文）", text: $term)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 16))
+            HStack(spacing: 6) {
+                TextField("单词（英文）", text: $term)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 16))
+                PronunciationButton(text: term)
+            }
 
             TextField("释义（中文）", text: $definition)
                 .textFieldStyle(.roundedBorder)
@@ -63,6 +66,7 @@ struct QuickEntryView: View {
         }
         .onDisappear {
             lookupTask?.cancel()
+            Pronouncer.shared.stop()
         }
     }
 
