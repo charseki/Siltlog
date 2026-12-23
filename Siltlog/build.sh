@@ -49,9 +49,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.0.1</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>1.0.1</string>
     <key>NSHumanReadableCopyright</key>
     <string>© 2026 Charseki.Chen</string>
     <key>LSMinimumSystemVersion</key>
@@ -68,7 +68,7 @@ PLIST
 
 echo "构建完成：$APP"
 
-DMG="$ROOT/../build/Siltlog-1.0.0.dmg"
+DMG="$ROOT/../build/Siltlog-1.0.1.dmg"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 

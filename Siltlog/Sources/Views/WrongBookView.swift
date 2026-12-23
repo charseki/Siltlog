@@ -42,9 +42,19 @@ struct WrongBookView: View {
 
                 List(words) { word in
                     HStack {
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(word.term).font(.headline)
                             Text(word.definition).foregroundStyle(.secondary)
+                            if !word.example.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text("例句：\(word.example)")
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if !word.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text("笔记：\(word.note)")
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         Spacer()
                         ProgressView(value: Double(min(word.consecutiveCorrect, app.data.settings.wrongBookThreshold)),

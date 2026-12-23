@@ -53,7 +53,7 @@ struct RootView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("词条 \(app.totalWords)")
-                Text("待复习 \(app.dueWords().count)")
+                Text("每日复盘 \(app.dailyWords().count)")
             }
             .font(.caption)
             .foregroundStyle(.secondary)

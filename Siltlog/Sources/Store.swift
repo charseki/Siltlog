@@ -21,6 +21,7 @@ final class AppState: ObservableObject {
             self.data = AppData()
             self.save()
         }
+        ensureDailyPick()
     }
 
     private static func load(from url: URL) -> AppData? {
@@ -118,6 +119,41 @@ final class AppState: ObservableObject {
         }
         if added > 0 { save() }
         return (added, skipped)
+    }
+
+    // MARK: - 每日复盘
+
+    /// 确保今天已生成每日复盘词单；题量变化或跨天时重新生成。
+    func ensureDailyPick() {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let target = data.settings.questionCount
+        let activeWords = data.words.filter { !$0.archived }
+
+        if let pick = data.dailyPick,
+           calendar.isDate(pick.date, inSameDayAs: today),
+           pick.targetCount == target,
+           !(pick.wordIds.isEmpty && !activeWords.isEmpty) {
+            return
+        }
+
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        var previousIds = Set<UUID>()
+        if let pick = data.dailyPick, calendar.isDate(pick.date, inSameDayAs: yesterday) {
+            previousIds = Set(pick.wordIds)
+        }
+
+        let picked = ReviewEngine.selectDailyWords(pool: activeWords, count: target, excluding: previousIds)
+        data.dailyPick = DailyPick(date: today, wordIds: picked.map { $0.id }, targetCount: target)
+        save()
+    }
+
+    /// 今日每日复盘的词条（保持稳定顺序）。
+    func dailyWords() -> [Word] {
+        guard let pick = data.dailyPick,
+              Calendar.current.isDate(pick.date, inSameDayAs: Date()) else { return [] }
+        let byId = Dictionary(uniqueKeysWithValues: data.words.map { ($0.id, $0) })
+        return pick.wordIds.compactMap { byId[$0] }.filter { !$0.archived }
     }
 
     // MARK: - 复习

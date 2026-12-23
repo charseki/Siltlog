@@ -79,6 +79,51 @@ enum ReviewEngine {
         return questions
     }
 
+    /// 每日复盘选词：错词优先，其余随机；尽量避开上一日已选过的词。
+    static func selectDailyWords(pool: [Word], count: Int, excluding previousIds: Set<UUID>) -> [Word] {
+        let candidates = pool.filter { !$0.archived }
+        guard !candidates.isEmpty else { return [] }
+
+        var wrongFresh: [(word: Word, order: Int)] = []
+        var wrongRepeated: [(word: Word, order: Int)] = []
+        var otherFresh: [Word] = []
+        var otherRepeated: [Word] = []
+
+        for (order, word) in candidates.shuffled().enumerated() {
+            let isWrong = word.inWrongBook || word.wrongCount > 0
+            let repeated = previousIds.contains(word.id)
+            if isWrong {
+                if repeated {
+                    wrongRepeated.append((word, order))
+                } else {
+                    wrongFresh.append((word, order))
+                }
+            } else if repeated {
+                otherRepeated.append(word)
+            } else {
+                otherFresh.append(word)
+            }
+        }
+
+        func sortedWrong(_ items: [(word: Word, order: Int)]) -> [Word] {
+            items.sorted { a, b in
+                if a.word.wrongCount != b.word.wrongCount {
+                    return a.word.wrongCount > b.word.wrongCount
+                }
+                if a.word.consecutiveCorrect != b.word.consecutiveCorrect {
+                    return a.word.consecutiveCorrect < b.word.consecutiveCorrect
+                }
+                return a.order < b.order
+            }.map { $0.word }
+        }
+
+        let ordered = sortedWrong(wrongFresh) + sortedWrong(wrongRepeated) + otherFresh + otherRepeated
+        if count <= 0 || count >= ordered.count {
+            return ordered
+        }
+        return Array(ordered.prefix(count))
+    }
+
     private static func maskedExample(for word: Word) -> String? {
         let example = word.example.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !example.isEmpty else { return nil }

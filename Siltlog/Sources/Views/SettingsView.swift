@@ -1,9 +1,17 @@
 import SwiftUI
 import AppKit
+import Carbon.HIToolbox
 
 struct SettingsView: View {
     @EnvironmentObject var app: AppState
     @AppStorage(PronunciationAccent.defaultsKey) private var accentRaw = PronunciationAccent.american.rawValue
+
+    @State private var draftHotkeys = HotkeyConfig()
+    @State private var draftInitialized = false
+    @State private var recordingAction: HotkeyAction?
+    @State private var keyMonitor: Any?
+    @State private var hotkeyMessage: String?
+    @State private var hotkeyMessageIsError = false
 
     private var settingsBinding: Binding<Settings> {
         Binding(
@@ -12,8 +20,13 @@ struct SettingsView: View {
                 app.data.settings = newValue
                 app.save()
                 AppDelegate.shared?.syncHotkey()
+                app.ensureDailyPick()
             }
         )
+    }
+
+    private var hotkeysChanged: Bool {
+        draftHotkeys != app.data.settings.hotkeys
     }
 
     var body: some View {
@@ -44,15 +57,46 @@ struct SettingsView: View {
 
                 settingsCard("快捷键") {
                     Toggle("启用全局快捷键", isOn: settingsBinding.hotkeyEnabled)
+
+                    ForEach(HotkeyAction.allCases) { action in
+                        HStack {
+                            Text(action.title)
+                            Spacer()
+                            Button {
+                                toggleRecording(action)
+                            } label: {
+                                Text(recordingAction == action
+                                     ? "请按下新快捷键…"
+                                     : draftHotkeys[action].displayString)
+                                    .font(.system(.body, design: .monospaced))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 5)
+                                            .fill(recordingAction == action
+                                                  ? Color.accentColor.opacity(0.2)
+                                                  : Color.gray.opacity(0.15))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 5)
+                                            .stroke(recordingAction == action ? Color.accentColor : Color.clear)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
                     HStack {
-                        Text("快速录入")
+                        if let hotkeyMessage {
+                            Text(hotkeyMessage)
+                                .font(.caption)
+                                .foregroundStyle(hotkeyMessageIsError ? Color.red : Color.green)
+                        }
                         Spacer()
-                        Text("⌘⇧L")
-                            .font(.system(.body, design: .monospaced))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color.gray.opacity(0.15))
-                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                        Button("保存快捷键") {
+                            saveHotkeys()
+                        }
+                        .disabled(!hotkeysChanged || recordingAction != nil)
                     }
                 }
 
@@ -86,6 +130,105 @@ struct SettingsView: View {
                 }
             }
             .padding(24)
+        }
+        .onAppear {
+            if !draftInitialized {
+                draftHotkeys = app.data.settings.hotkeys
+                draftInitialized = true
+            }
+            installKeyMonitor()
+        }
+        .onDisappear {
+            removeKeyMonitor()
+        }
+    }
+
+    // MARK: - 快捷键录制
+
+    private func toggleRecording(_ action: HotkeyAction) {
+        if recordingAction == action {
+            recordingAction = nil
+            AppDelegate.shared?.setHotkeysSuspended(false)
+        } else {
+            recordingAction = action
+            hotkeyMessage = nil
+            AppDelegate.shared?.setHotkeysSuspended(true)
+        }
+    }
+
+    private func stopRecording() {
+        recordingAction = nil
+        AppDelegate.shared?.setHotkeysSuspended(false)
+    }
+
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard let action = recordingAction else { return event }
+
+            // 单独按 Esc 取消录制
+            if event.keyCode == UInt16(kVK_Escape),
+               event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+                stopRecording()
+                return nil
+            }
+
+            let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            guard flags.contains(.command) || flags.contains(.option) || flags.contains(.control) else {
+                hotkeyMessage = "快捷键需包含 ⌘ / ⌥ / ⌃"
+                hotkeyMessageIsError = true
+                return nil
+            }
+
+            draftHotkeys[action] = HotkeyBinding(
+                keyCode: UInt32(event.keyCode),
+                modifiers: HotkeyBinding.carbonModifiers(from: flags)
+            )
+            stopRecording()
+            hotkeyMessage = nil
+            hotkeyMessageIsError = false
+            return nil
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+        if recordingAction != nil {
+            stopRecording()
+        }
+    }
+
+    // MARK: - 保存快捷键
+
+    private func saveHotkeys() {
+        let conflicts = draftHotkeys.conflicts()
+        if let first = conflicts.first {
+            hotkeyMessage = "「\(first.0.title)」与「\(first.1.title)」快捷键冲突"
+            hotkeyMessageIsError = true
+            return
+        }
+        let missing = HotkeyAction.allCases.filter { !draftHotkeys[$0].hasRequiredModifier }
+        if let first = missing.first {
+            hotkeyMessage = "「\(first.title)」快捷键需包含 ⌘ / ⌥ / ⌃"
+            hotkeyMessageIsError = true
+            return
+        }
+
+        app.data.settings.hotkeys = draftHotkeys
+        app.save()
+        AppDelegate.shared?.syncHotkey()
+
+        let failures = AppDelegate.shared?.hotkeyFailures ?? []
+        if failures.isEmpty {
+            hotkeyMessage = "已保存"
+            hotkeyMessageIsError = false
+        } else {
+            let names = failures.map { $0.title }.joined(separator: "、")
+            hotkeyMessage = "已保存，但 \(names) 注册失败（可能被系统或其他应用占用）"
+            hotkeyMessageIsError = true
         }
     }
 

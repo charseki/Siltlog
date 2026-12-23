@@ -3,23 +3,23 @@ import SwiftUI
 struct TodayView: View {
     @EnvironmentObject var app: AppState
 
-    private var due: [Word] {
-        app.dueWords()
+    private var daily: [Word] {
+        app.dailyWords()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("今日复盘")
+            Text("每日复盘")
                 .font(.largeTitle.bold())
 
-            if due.isEmpty {
+            if daily.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "checkmark.circle")
                         .font(.system(size: 44))
                         .foregroundStyle(.green)
-                    Text("今天没有待复习的词")
+                    Text("词库里还没有可复盘的词")
                         .font(.title3)
-                    Text("去词库录入新词，或等待到期词条自动出现。")
+                    Text("去词库录入新词后再来复盘。")
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -28,40 +28,49 @@ struct TodayView: View {
                     PracticeCard(
                         title: "看词选义",
                         subtitle: "给英文选中文释义",
-                        count: due.count,
+                        count: daily.count,
                         systemImage: "text.book.closed"
                     ) {
-                        AppDelegate.shared?.openPractice(words: due, mode: .choiceWordToMeaning)
+                        AppDelegate.shared?.openPractice(words: daily, mode: .choiceWordToMeaning)
                     }
                     PracticeCard(
                         title: "看义选词",
                         subtitle: "给中文选英文单词",
-                        count: due.count,
+                        count: daily.count,
                         systemImage: "character.book.closed"
                     ) {
-                        AppDelegate.shared?.openPractice(words: due, mode: .choiceMeaningToWord)
+                        AppDelegate.shared?.openPractice(words: daily, mode: .choiceMeaningToWord)
                     }
                     PracticeCard(
                         title: "拼写填空",
                         subtitle: "看释义写出单词",
-                        count: due.count,
+                        count: daily.count,
                         systemImage: "pencil.line"
                     ) {
-                        AppDelegate.shared?.openPractice(words: due, mode: .fill)
+                        AppDelegate.shared?.openPractice(words: daily, mode: .fill)
                     }
                 }
 
-                Text("待复习词条（按到期时间排序）")
+                Text("今日词条（错词优先，避开昨日）")
                     .font(.headline)
                     .padding(.top, 8)
 
-                List(due.prefix(100)) { word in
+                List(daily) { word in
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(word.term).font(.headline)
                             Text(word.definition).foregroundStyle(.secondary)
                         }
                         Spacer()
+                        if word.inWrongBook || word.wrongCount > 0 {
+                            Text("错 \(word.wrongCount)")
+                                .font(.caption)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.red.opacity(0.12))
+                                .foregroundStyle(Color.red)
+                                .clipShape(Capsule())
+                        }
                         Text(word.mastery.rawValue)
                             .font(.caption)
                             .padding(.horizontal, 8)
@@ -75,6 +84,9 @@ struct TodayView: View {
             }
         }
         .padding(24)
+        .onAppear {
+            app.ensureDailyPick()
+        }
     }
 }
 

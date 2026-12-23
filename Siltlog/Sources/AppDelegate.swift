@@ -13,9 +13,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: NSWindow?
     private var quickEntryWindow: NSWindow?
     private var practiceWindow: NSWindow?
+    private var aboutWindow: NSWindow?
 
-    private var hotKeyRef: EventHotKeyRef?
+    private var hotKeyRefs: [EventHotKeyRef] = []
     private var hotKeyEventHandlerRef: EventHandlerRef?
+    private(set) var hotkeyFailures: [HotkeyAction] = []
+    private var statusMenuItems: [HotkeyAction: NSMenuItem] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
@@ -138,18 +141,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
-        let open = NSMenuItem(title: "打开 Siltlog", action: #selector(menuOpen), keyEquivalent: "o")
+        let open = NSMenuItem(title: "打开 Siltlog", action: #selector(menuOpen), keyEquivalent: "")
         open.target = self
         menu.addItem(open)
+        statusMenuItems[.openMain] = open
 
-        let quick = NSMenuItem(title: "快速录入", action: #selector(menuQuickEntry), keyEquivalent: "l")
-        quick.keyEquivalentModifierMask = [.command, .shift]
+        let quick = NSMenuItem(title: "快速录入", action: #selector(menuQuickEntry), keyEquivalent: "")
         quick.target = self
         menu.addItem(quick)
+        statusMenuItems[.quickEntry] = quick
 
-        let review = NSMenuItem(title: "今日复盘", action: #selector(menuTodayReview), keyEquivalent: "r")
+        let review = NSMenuItem(title: "每日复盘", action: #selector(menuTodayReview), keyEquivalent: "")
         review.target = self
         menu.addItem(review)
+        statusMenuItems[.dailyReview] = review
 
         menu.addItem(.separator())
 
@@ -157,12 +162,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         about.target = self
         menu.addItem(about)
 
-        let quit = NSMenuItem(title: "退出 Siltlog", action: #selector(menuQuit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "退出 Siltlog", action: #selector(menuQuit), keyEquivalent: "")
         quit.target = self
         menu.addItem(quit)
+        statusMenuItems[.quit] = quit
 
         item.menu = menu
         statusItem = item
+        updateMenuShortcuts()
+    }
+
+    private func updateMenuShortcuts() {
+        let hotkeys = appState.data.settings.hotkeys
+        for (action, item) in statusMenuItems {
+            let binding = hotkeys[action]
+            if let key = binding.menuKeyEquivalent {
+                item.keyEquivalent = key
+                item.keyEquivalentModifierMask = binding.appKitModifiers
+            } else {
+                item.keyEquivalent = ""
+                item.keyEquivalentModifierMask = []
+            }
+        }
     }
 
     @objc private func menuOpen() {
@@ -179,8 +200,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func menuAbout() {
+        if aboutWindow == nil {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 300, height: 240),
+                styleMask: [.titled, .closable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = "关于 Siltlog"
+            window.isReleasedWhenClosed = false
+            window.contentViewController = NSHostingController(rootView: AboutView())
+            window.center()
+            aboutWindow = window
+        }
         NSApp.activate(ignoringOtherApps: true)
-        NSApp.orderFrontStandardAboutPanel(nil)
+        aboutWindow?.makeKeyAndOrderFront(nil)
     }
 
     @objc private func menuQuit() {
@@ -275,39 +309,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - 全局快捷键
 
-    func syncHotkey() {
-        if appState.data.settings.hotkeyEnabled {
-            registerHotKey()
-        } else {
+    private var hotkeysSuspended = false
+
+    /// 录制新快捷键期间临时注销全局热键，避免按下旧热键时直接触发动作。
+    func setHotkeysSuspended(_ suspended: Bool) {
+        hotkeysSuspended = suspended
+        if suspended {
             unregisterHotKey()
+        } else {
+            syncHotkey()
         }
     }
 
-    private func registerHotKey() {
-        guard hotKeyRef == nil else { return }
+    func syncHotkey() {
+        updateMenuShortcuts()
+        unregisterHotKey()
+        hotkeyFailures = []
+
+        guard !hotkeysSuspended, appState.data.settings.hotkeyEnabled else { return }
+        installHotKeyHandler()
 
         globalHotKeyCallback = { [weak self] id in
-            if id == 1 {
-                self?.showQuickEntry()
+            guard let self, let action = HotkeyAction.from(hotKeyID: id) else { return }
+            self.handleHotKey(action)
+        }
+
+        for action in HotkeyAction.allCases {
+            let binding = appState.data.settings.hotkeys[action]
+            guard binding.hasRequiredModifier else {
+                hotkeyFailures.append(action)
+                continue
+            }
+            let hotKeyID = EventHotKeyID(signature: OSType(0x5349_4C54), id: action.hotKeyID)
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(
+                binding.keyCode,
+                binding.modifiers,
+                hotKeyID,
+                GetApplicationEventTarget(),
+                0,
+                &ref
+            )
+            if status == noErr, let ref = ref {
+                hotKeyRefs.append(ref)
+            } else {
+                hotkeyFailures.append(action)
             }
         }
+    }
 
-        let hotKeyID = EventHotKeyID(signature: OSType(0x5349_4C54), id: 1)
-        let keyCode = UInt32(kVK_ANSI_L)
-        let modifiers = UInt32(cmdKey | shiftKey)
-        var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(
-            keyCode,
-            modifiers,
-            hotKeyID,
-            GetApplicationEventTarget(),
-            0,
-            &ref
-        )
-        if status == noErr {
-            hotKeyRef = ref
+    private func handleHotKey(_ action: HotkeyAction) {
+        switch action {
+        case .quickEntry:
+            showQuickEntry()
+        case .openMain:
+            showMainWindow()
+        case .dailyReview:
+            appState.selectedSection = .today
+            showMainWindow()
+        case .quit:
+            NSApp.terminate(nil)
         }
+    }
 
+    private func installHotKeyHandler() {
+        guard hotKeyEventHandlerRef == nil else { return }
         var eventType = EventTypeSpec(
             eventClass: OSType(kEventClassKeyboard),
             eventKind: UInt32(kEventHotKeyPressed)
@@ -342,10 +408,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func unregisterHotKey() {
-        if let ref = hotKeyRef {
+        for ref in hotKeyRefs {
             UnregisterEventHotKey(ref)
-            hotKeyRef = nil
         }
+        hotKeyRefs.removeAll()
         if let ref = hotKeyEventHandlerRef {
             RemoveEventHandler(ref)
             hotKeyEventHandlerRef = nil
